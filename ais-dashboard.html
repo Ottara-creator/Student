@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AIS Student Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels"></script>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; }
+    .input-section, .chart-section { margin-bottom: 40px; }
+    table { border-collapse: collapse; margin-top: 10px; }
+    table, th, td { border: 1px solid #ccc; padding: 5px; text-align: center; }
+    .chart-row { display: flex; gap: 20px; flex-wrap: wrap; }
+    .chart-container { flex: 1; min-width: 45%; }
+    canvas { max-width: 100%; }
+    .hint { color: #666; font-size: 12px; }
+    button { padding: 8px 14px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>AIS School Student Dashboard</h1>
+
+  <div class="input-section">
+    <h2>Input Number of Students per Campus</h2>
+    <p class="hint">Tip: "Actual" will auto = Current + New if left as 0.</p>
+    <table id="campusTable">
+      <tr>
+        <th>Campus</th>
+        <th>Current Students</th>
+        <th>New Students</th>
+        <th>Projection</th>
+        <th>Actual</th>
+      </tr>
+    </table>
+  </div>
+
+  <div class="input-section">
+    <h2>Input Students by Grade (2025-26)</h2>
+    <p class="hint">Enter totals per grade to show variation. If left 0, the chart will estimate an even split.</p>
+    <table id="gradeTable">
+      <tr id="gradeHeader"></tr>
+      <tr id="gradeInputs"></tr>
+    </table>
+    <br />
+    <button onclick="updateCharts()">Update Charts</button>
+  </div>
+
+  <div class="chart-section">
+    <div class="chart-row">
+      <div class="chart-container">
+        <h2>1. Academic Year 2025-2026: Current vs New Students</h2>
+        <canvas id="pieChart"></canvas>
+      </div>
+      <div class="chart-container">
+        <h2>2. Number of Students (Last 5 Academic Years)</h2>
+        <canvas id="lineChart"></canvas>
+      </div>
+    </div>
+    <div class="chart-row">
+      <div class="chart-container">
+        <h2>3. Projection vs Actual Students</h2>
+        <canvas id="barChart"></canvas>
+      </div>
+      <div class="chart-container">
+        <h2>4. Students by Campus</h2>
+        <canvas id="campusChart"></canvas>
+      </div>
+    </div>
+    <div>
+      <h2>5. Students by Grade</h2>
+      <canvas id="gradeChart"></canvas>
+    </div>
+  </div>
+
+  <script>
+    const campuses = ["MTT", "TK", "CA", "CC", "PT", "CCV", "SR", "TAK", "SS", "CAP", "CKD", "TSK"];
+    const grades = ["Preschool", "Kindergarten", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "G10", "G11", "G12"];
+
+    // Build campus input table
+    const campusTable = document.getElementById("campusTable");
+    campuses.forEach(campus => {
+      const row = document.createElement("tr");
+      row.innerHTML = `<td>${campus}</td>
+                       <td><input type='number' value='0' min='0' id='curr_${campus}'></td>
+                       <td><input type='number' value='0' min='0' id='new_${campus}'></td>
+                       <td><input type='number' value='0' min='0' id='proj_${campus}'></td>
+                       <td><input type='number' value='0' min='0' id='act_${campus}'></td>`;
+      campusTable.appendChild(row);
+    });
+
+    // Build grade inputs in one row
+    const gradeHeader = document.getElementById('gradeHeader');
+    const gradeInputs = document.getElementById('gradeInputs');
+    grades.forEach(g => {
+      const th = document.createElement('th');
+      th.textContent = g;
+      gradeHeader.appendChild(th);
+      const td = document.createElement('td');
+      td.innerHTML = `<input type='number' value='0' min='0' id='grade_${g.replace(/\W/g, '')}'>`;
+      gradeInputs.appendChild(td);
+    });
+
+    let pieChart, lineChart, barChart, campusChart, gradeChart;
+
+    function sum(arr){ return arr.reduce((a,b)=>a+(parseInt(b)||0),0); }
+
+    function updateCharts() {
+      let currentTotal = 0;
+      let newTotal = 0;
+      let campusTotalsActual = []; // for chart 4
+      let campusTotalsProjection = [];
+
+      campuses.forEach(campus => {
+        const curr = parseInt(document.getElementById(`curr_${campus}`).value) || 0;
+        const newS = parseInt(document.getElementById(`new_${campus}`).value) || 0;
+        const proj = parseInt(document.getElementById(`proj_${campus}`).value) || 0;
+        let act = parseInt(document.getElementById(`act_${campus}`).value) || 0;
+
+        currentTotal += curr;
+        newTotal += newS;
+
+        // If Actual not entered, default to Current + New
+        if (act === 0) act = curr + newS;
+
+        campusTotalsActual.push(act);
+        campusTotalsProjection.push(proj);
+      });
+
+      const totalActual = sum(campusTotalsActual);
+      const totalProjection = sum(campusTotalsProjection);
+
+      // 1. Pie Chart - Current vs New
+      if (pieChart) pieChart.destroy();
+      pieChart = new Chart(document.getElementById('pieChart'), {
+        type: 'pie',
+        data: {
+          labels: ['Current Students', 'New Students'],
+          datasets: [{ data: [currentTotal, newTotal], backgroundColor: ['#36A2EB', '#FF6384'] }]
+        },
+        options: { plugins: { datalabels: { color: '#fff', formatter: (value) => value } } },
+        plugins: [ChartDataLabels]
+      });
+
+      // 2. Line Chart - Last 5 Years Data (Dummy history + current sum)
+      if (lineChart) lineChart.destroy();
+      lineChart = new Chart(document.getElementById('lineChart'), {
+        type: 'line',
+        data: {
+          labels: ['2020-21', '2021-22', '2022-23', '2023-24', '2024-25', '2025-26'],
+          datasets: [{ label: 'Total Students', data: [9500, 10200, 11000, 11500, 12000, totalActual], borderColor: '#4BC0C0', fill: false }]
+        },
+        options: { plugins: { datalabels: { align: 'top', anchor: 'end', formatter: (value) => value } } },
+        plugins: [ChartDataLabels]
+      });
+
+      // 3. Projection vs Actual (overall totals from inputs)
+      if (barChart) barChart.destroy();
+      barChart = new Chart(document.getElementById('barChart'), {
+        type: 'bar',
+        data: {
+          labels: ['2025-26'],
+          datasets: [
+            { label: 'Projection', data: [totalProjection], backgroundColor: '#FFCE56' },
+            { label: 'Actual', data: [totalActual], backgroundColor: '#36A2EB' }
+          ]
+        },
+        options: { plugins: { datalabels: { anchor: 'end', align: 'end', formatter: (v)=>v } } },
+        plugins: [ChartDataLabels]
+      });
+
+      // 4. Students by Campus (show data labels on each bar)
+      if (campusChart) campusChart.destroy();
+      campusChart = new Chart(document.getElementById('campusChart'), {
+        type: 'bar',
+        data: {
+          labels: campuses,
+          datasets: [
+            { label: 'Actual', data: campusTotalsActual, backgroundColor: '#9966FF' },
+            { label: 'Projection', data: campusTotalsProjection, backgroundColor: '#FFCE56' }
+          ]
+        },
+        options: {
+          responsive: true,
+          plugins: { datalabels: { anchor: 'end', align: 'end', formatter: (v)=>v } },
+          scales: { x: { stacked: false }, y: { beginAtZero: true } }
+        },
+        plugins: [ChartDataLabels]
+      });
+
+      // 5. Students by Grade (use user inputs; if all zeros, even split of totalActual)
+      const gradeValues = grades.map(g => parseInt(document.getElementById(`grade_${g.replace(/\W/g,'')}`).value) || 0);
+      let gradeData = gradeValues;
+      if (sum(gradeValues) === 0) {
+        const even = Math.floor((totalActual || (currentTotal + newTotal)) / grades.length);
+        gradeData = grades.map(() => even);
+      }
+      if (gradeChart) gradeChart.destroy();
+      gradeChart = new Chart(document.getElementById('gradeChart'), {
+        type: 'bar',
+        data: {
+          labels: grades,
+          datasets: [{ label: 'Students', data: gradeData, backgroundColor: '#FF6384' }]
+        },
+        options: { plugins: { datalabels: { anchor: 'end', align: 'end', formatter: (v)=>v } }, scales: { y: { beginAtZero: true } } },
+        plugins: [ChartDataLabels]
+      });
+    }
+  </script>
+</body>
+</html>
